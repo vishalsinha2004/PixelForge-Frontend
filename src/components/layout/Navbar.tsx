@@ -35,6 +35,12 @@ export function Navbar() {
               >
                 Dashboard
               </Link>
+              <Link
+                to="/generate"
+                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500"
+              >
+                Generate AI Site
+              </Link>
               <span className="hidden text-xs text-slate-400 sm:inline">
                 {user.email}
               </span>
@@ -67,4 +73,4 @@ export function Navbar() {
       </div>
     </header>
   );
-}
+} 
