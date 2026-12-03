@@ -1,5 +1,7 @@
 import { apiClient } from './api';
 import type {
+  AIEditPayload,
+  AIEditResponse,
   CreateProjectPayload,
   Project,
   ProjectVersion,
@@ -61,6 +63,15 @@ export const projectsApi = {
   ): Promise<ProjectVersion> {
     const { data } = await apiClient.post<ProjectVersion>(
       `/projects/${projectId}/versions/${versionId}/restore/`
+    );
+    return data;
+  },
+
+  async aiEdit(id: string, payload: AIEditPayload): Promise<AIEditResponse> {
+    const { data } = await apiClient.post<AIEditResponse>(
+      `/projects/${id}/edit/`,
+      payload,
+      { timeout: 120000 }
     );
     return data;
   },
