@@ -8,6 +8,25 @@ import type {
   SaveVersionPayload,
 } from '../types/project';
 
+function extractDownloadFilename(
+  contentDisposition: string | undefined,
+  fallbackName: string
+): string {
+  if (contentDisposition) {
+    const match = contentDisposition.match(/filename="?([^"]+)"?/i);
+    if (match?.[1]) {
+      return match[1];
+    }
+  }
+  const slug =
+    fallbackName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'pixelforge-project';
+  return `${slug}.zip`;
+}
+
 export const projectsApi = {
   async list(): Promise<Project[]> {
     const { data } = await apiClient.get<Project[]>('/projects/');
@@ -72,6 +91,48 @@ export const projectsApi = {
       `/projects/${id}/edit/`,
       payload,
       { timeout: 120000 }
+    );
+    return data;
+  },
+
+  async exportZip(
+    id: string,
+    fallbackProjectName: string
+  ): Promise<{ blob: Blob; filename: string }> {
+    const response = await apiClient.post<Blob>(
+      `/projects/${id}/export/`,
+      null,
+      { responseType: 'blob' }
+    );
+    const filename = extractDownloadFilename(
+      response.headers['content-disposition'],
+      fallbackProjectName
+    );
+    return { blob: response.data, filename };
+  },
+
+  async importZip(payload: {
+    archive: File;
+    name?: string;
+    description?: string;
+  }): Promise<Project> {
+    const formData = new FormData();
+    formData.append('archive', payload.archive);
+    if (payload.name?.trim()) {
+      formData.append('name', payload.name.trim());
+    }
+    if (payload.description?.trim()) {
+      formData.append('description', payload.description.trim());
+    }
+
+    const { data } = await apiClient.post<Project>(
+      '/projects/import/',
+      formData,
+      {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      }
     );
     return data;
   },

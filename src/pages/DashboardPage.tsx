@@ -1,16 +1,25 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
-import { FolderOpen, Loader2, Plus, Trash2 } from 'lucide-react';
+import {
+  FolderOpen,
+  Loader2,
+  Plus,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { toast } from 'sonner';
+import { ImportZipModal } from '../components/dashboard/ImportZipModal';
 import { Navbar } from '../components/layout/Navbar';
 import { projectsApi } from '../services/projects';
 import type { Project } from '../types/project';
 
 export function DashboardPage() {
+  const navigate = useNavigate();
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
 
@@ -24,7 +33,9 @@ export function DashboardPage() {
       })
       .catch(() => {
         if (active) {
-          toast.error('Failed to load projects. Check that the backend is running.');
+          toast.error(
+            'Failed to load projects. Check that the backend is running.'
+          );
         }
       })
       .finally(() => {
@@ -71,6 +82,12 @@ export function DashboardPage() {
     }
   };
 
+  const handleImported = (project: Project) => {
+    setProjects((prev) => [project, ...prev]);
+    setImportOpen(false);
+    navigate(`/editor/${project.id}`);
+  };
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <Navbar />
@@ -79,9 +96,17 @@ export function DashboardPage() {
           <div>
             <h1 className="text-3xl font-bold text-white">Your Projects</h1>
             <p className="mt-1 text-sm text-slate-400">
-              Create, manage, and open your AI-generated websites.
+              Create, import, and open your AI-generated websites.
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-200 transition hover:border-indigo-500 hover:bg-slate-800 hover:text-white"
+          >
+            <Upload className="h-4 w-4 text-indigo-400" />
+            Import ZIP
+          </button>
         </div>
 
         <form
@@ -128,8 +153,8 @@ export function DashboardPage() {
               No projects yet
             </h2>
             <p className="mt-1 text-sm text-slate-400">
-              Create your first project above to start generating and editing
-              code.
+              Create your first project above, generate one with AI, or import
+              an existing ZIP archive.
             </p>
           </div>
         ) : (
@@ -182,6 +207,12 @@ export function DashboardPage() {
           </div>
         )}
       </main>
+
+      <ImportZipModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={handleImported}
+      />
     </div>
   );
 }

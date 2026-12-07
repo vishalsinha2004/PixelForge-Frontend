@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
-import { ArrowLeft, History, Loader2, Save } from 'lucide-react';
+import { ArrowLeft, Download, History, Loader2, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { AIEditPanel } from '../components/editor/AIEditPanel';
 import {
@@ -36,6 +36,7 @@ export function EditorPage() {
 
   // Actions state
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [aiSubmitting, setAiSubmitting] = useState(false);
   const [pendingPatch, setPendingPatch] = useState<AIEditResponse | null>(null);
   const [lastInstruction, setLastInstruction] = useState('');
@@ -261,6 +262,36 @@ export function EditorPage() {
     }
   };
 
+  const handleExportZip = async () => {
+    if (!project || exporting) return;
+    if (isDirty) {
+      toast.info(
+        'Exporting your latest saved version. Save first to include unsaved edits.'
+      );
+    }
+
+    setExporting(true);
+    try {
+      const { blob, filename } = await projectsApi.exportZip(
+        project.id,
+        project.name
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast.success(`Exported ${filename}`);
+    } catch {
+      toast.error('Failed to export project ZIP.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const displayedHtml = pendingPatch ? pendingPatch.html_content : html;
   const displayedCss = pendingPatch ? pendingPatch.css_content : css;
   const displayedJs = pendingPatch ? pendingPatch.js_content : js;
@@ -299,6 +330,19 @@ export function EditorPage() {
 
           {project && (
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => void handleExportZip()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+              >
+                {exporting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                Export ZIP
+              </button>
               <button
                 type="button"
                 onClick={() => void handleOpenHistory()}
