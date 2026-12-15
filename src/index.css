@@ -7,3 +7,43 @@
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
 }
+
+:root {
+  --bg-basalt: #11100f;
+  --bg-stone: #1a1816;
+  --bg-elevated: #221f1c;
+  --border-hairline: #2c2824;
+  --text-ivory: #f3efe8;
+  --text-ash: #9a9288;
+  --accent-terracotta: #d4623a;
+  --accent-brass: #c8a86b;
+  --accent-sage: #6d8c73;
+}
+
+body {
+  background-color: var(--bg-basalt);
+  color: var(--text-ivory);
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+h1, h2, h3, .font-display {
+  font-family: "Syne", sans-serif;
+  letter-spacing: -0.025em;
+}
+
+.font-mono-code {
+  font-family: "JetBrains Mono", monospace;
+}
+
+/* Tactile studio grain — removes the flat "plastic" digital look */
+.studio-grain::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 50;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
