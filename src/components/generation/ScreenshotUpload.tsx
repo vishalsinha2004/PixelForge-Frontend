@@ -74,13 +74,13 @@ export function ScreenshotUpload({
 
   if (file && previewUrl) {
     return (
-      <div className="overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5">
+      <div className="overflow-hidden rounded-xl border border-white/10 bg-black/30 backdrop-blur-md">
+        <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-2.5">
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-white">
+            <p className="truncate text-sm font-medium text-[var(--text-ivory)]">
               {file.name}
             </p>
-            <p className="text-xs text-slate-400">
+            <p className="font-mono-code text-[11px] text-[var(--text-stone)]">
               {(file.size / (1024 * 1024)).toFixed(2)} MB
             </p>
           </div>
@@ -89,16 +89,16 @@ export function ScreenshotUpload({
             disabled={disabled}
             onClick={handleClear}
             aria-label="Remove screenshot"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:opacity-50"
+            className="rounded-lg p-1.5 text-[var(--text-stone)] transition hover:bg-white/[0.08] hover:text-[var(--text-ivory)] disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="flex max-h-80 justify-center overflow-auto bg-slate-900/50 p-4">
+        <div className="flex max-h-80 justify-center overflow-auto bg-black/25 p-4">
           <img
             src={previewUrl}
             alt="Uploaded website screenshot preview"
-            className="max-h-72 rounded-lg border border-slate-800 object-contain"
+            className="max-h-72 rounded-lg border border-white/10 object-contain shadow-lg"
           />
         </div>
       </div>
@@ -108,26 +108,32 @@ export function ScreenshotUpload({
   return (
     <div
       {...getRootProps()}
-      className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition ${
+      className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-12 text-center transition duration-200 ${
         isDragActive
-          ? 'border-indigo-500 bg-indigo-500/10'
-          : 'border-slate-700 bg-slate-950/60 hover:border-slate-500'
+          ? 'border-[var(--accent-clay)] bg-[var(--accent-clay)]/10'
+          : 'border-white/15 bg-black/25 hover:border-[var(--accent-clay)]/50 hover:bg-black/35'
       } ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}
     >
       <input {...getInputProps()} />
-      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-900 text-indigo-400">
+      <div
+        className={`flex h-12 w-12 items-center justify-center rounded-xl border transition-colors ${
+          isDragActive
+            ? 'border-[var(--accent-clay)]/40 bg-[var(--accent-clay)]/15 text-[var(--accent-clay)]'
+            : 'border-white/10 bg-white/[0.05] text-[var(--accent-clay)]'
+        }`}
+      >
         {isDragActive ? (
-          <Upload className="h-6 w-6" />
+          <Upload className="h-5 w-5" strokeWidth={1.8} />
         ) : (
-          <ImagePlus className="h-6 w-6" />
+          <ImagePlus className="h-5 w-5" strokeWidth={1.8} />
         )}
       </div>
-      <p className="mt-4 text-sm font-medium text-white">
+      <p className="mt-4 text-sm font-medium text-[var(--text-ivory)]">
         {isDragActive
           ? 'Drop your screenshot here'
           : 'Drag and drop a website screenshot, or click to browse'}
       </p>
-      <p className="mt-1 text-xs text-slate-400">
+      <p className="mt-1 text-xs text-[var(--text-stone)]">
         Supports PNG, JPEG, and WebP up to 10 MB
       </p>
     </div>

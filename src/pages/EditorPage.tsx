@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
+import { motion } from 'framer-motion';
 import { ArrowLeft, Download, History, Loader2, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { AIEditPanel } from '../components/editor/AIEditPanel';
@@ -297,31 +298,44 @@ export function EditorPage() {
   const displayedJs = pendingPatch ? pendingPatch.js_content : js;
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
+    <div className="flex min-h-screen flex-col text-[var(--text-ivory)]">
       <Navbar />
+
       <main className="mx-auto flex w-full max-w-[1680px] flex-1 flex-col px-4 py-4 sm:px-6">
-        {/* Editor Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-4">
+        {/* Frosted Editor Toolbar */}
+        <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Link
               to="/dashboard"
-              className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 text-xs font-medium text-[var(--text-stone)] transition hover:border-white/20 hover:bg-white/[0.07] hover:text-[var(--text-ivory)]"
             >
-              <ArrowLeft className="h-4 w-4" />
-              Dashboard
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Dashboard</span>
             </Link>
+
             {project && (
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-base font-bold text-white sm:text-lg">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-sm font-semibold tracking-tight text-[var(--text-ivory)] sm:text-base">
                   {project.name}
                 </h1>
-                <span className="rounded-md bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-300">
+                <span className="font-mono-code rounded-md border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[11px] font-medium text-[var(--text-stone)]">
                   v{project.latest_version?.version_number ?? 0}
                 </span>
-                {isDirty && (
-                  <span className="inline-flex items-center gap-1 text-xs text-amber-400">
+
+                {pendingPatch ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-clay)]/40 bg-[var(--accent-clay)]/15 px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-clay-hover)]">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent-clay)]" />
+                    Reviewing AI Patch
+                  </span>
+                ) : isDirty ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/25 bg-amber-400/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
                     Unsaved
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-sage)]/30 bg-[var(--accent-sage)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-sage)]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-sage)]" />
+                    Saved
                   </span>
                 )}
               </div>
@@ -334,48 +348,67 @@ export function EditorPage() {
                 type="button"
                 disabled={exporting}
                 onClick={() => void handleExportZip()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[var(--text-ivory)] transition hover:border-white/20 hover:bg-white/[0.08] disabled:opacity-50"
               >
                 {exporting ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Download className="h-3.5 w-3.5" />
+                  <Download className="h-3.5 w-3.5 text-[var(--text-stone)]" />
                 )}
-                Export ZIP
+                <span>Export ZIP</span>
               </button>
+
               <button
                 type="button"
                 onClick={() => void handleOpenHistory()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[var(--text-ivory)] transition hover:border-white/20 hover:bg-white/[0.08]"
               >
-                <History className="h-3.5 w-3.5" />
-                History
+                <History className="h-3.5 w-3.5 text-[var(--text-stone)]" />
+                <span>History</span>
               </button>
+
               <button
                 type="button"
                 disabled={saving || Boolean(pendingPatch) || !isDirty}
                 onClick={() => void handleSaveVersion()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+                className="btn-clay inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold shadow-sm"
               >
                 {saving ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Save className="h-3.5 w-3.5" />
                 )}
-                Save Version
+                <span>Save Version</span>
+                <kbd className="font-mono-code hidden rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-normal text-white/80 sm:inline">
+                  Ctrl+S
+                </kbd>
               </button>
             </div>
           )}
         </div>
 
         {loading ? (
-          <div className="mt-20 flex justify-center">
-            <Loader2 className="h-7 w-7 animate-spin text-indigo-400" />
+          <div className="mt-24 flex flex-col items-center justify-center gap-3 text-[var(--text-stone)]">
+            <Loader2 className="h-6 w-6 animate-spin text-[var(--accent-clay)]" />
+            <span className="text-xs tracking-wide">Loading editor...</span>
           </div>
         ) : !project ? (
-          <p className="mt-8 text-slate-400">Project not found.</p>
+          <div className="glass-panel mt-10 rounded-2xl p-10 text-center">
+            <p className="text-sm text-[var(--text-stone)]">Project not found.</p>
+            <Link
+              to="/dashboard"
+              className="btn-clay mt-4 inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold"
+            >
+              Return to Dashboard
+            </Link>
+          </div>
         ) : (
-          <div className="mt-4 grid flex-1 gap-4 lg:grid-cols-2">
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            className="mt-4 grid flex-1 gap-4 lg:grid-cols-2"
+          >
             {/* Left Column: Monaco Editor + AI Targeted Edit Panel */}
             <div className="flex min-h-[640px] flex-col gap-4">
               <div className="flex-1">
@@ -409,7 +442,7 @@ export function EditorPage() {
                 title={project.name}
               />
             </div>
-          </div>
+          </motion.div>
         )}
       </main>
 
