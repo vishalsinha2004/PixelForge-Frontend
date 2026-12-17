@@ -1,14 +1,47 @@
-import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Image, Layers, Loader2, Type, Wand2 } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Image,
+  Layers,
+  LayoutDashboard,
+  Loader2,
+  SlidersHorizontal,
+  Type,
+  Wand2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { ScreenshotUpload } from '../components/generation/ScreenshotUpload';
 import { Navbar } from '../components/layout/Navbar';
 import { generationApi } from '../services/generation';
 
-type GenerationMode = 'description' | 'screenshot';
+type GenerationMode = 'screenshot' | 'description';
+
+const GENERATION_MODES: {
+  id: GenerationMode;
+  label: string;
+  shortDesc: string;
+  badge?: string;
+  icon: typeof Image;
+}[] = [
+  {
+    id: 'screenshot',
+    label: 'From Screenshot',
+    shortDesc: 'Upload a UI screenshot or wireframe to recreate its code',
+    badge: 'Core Feature',
+    icon: Image,
+  },
+  {
+    id: 'description',
+    label: 'From Description',
+    shortDesc: 'Describe your layout, sections, and style in plain English',
+    icon: Type,
+  },
+];
 
 const CATEGORIES = [
   'SaaS / Startup',
@@ -50,11 +83,20 @@ const EXAMPLE_PROMPTS = [
 export function GeneratePage() {
   const navigate = useNavigate();
 
-  const [mode, setMode] = useState<GenerationMode>('description');
+  // Top Option Dropdown state (From Screenshot first by default)
+  const [mode, setMode] = useState<GenerationMode>('screenshot');
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
   const [projectName, setProjectName] = useState('');
   const [generating, setGenerating] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
 
-  // Description mode state
+  // Screenshot mode state
+  const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
+
+  // Description & Design Settings state
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('SaaS / Startup');
   const [style, setStyle] = useState('Modern Minimal');
@@ -62,10 +104,43 @@ export function GeneratePage() {
   const [secondaryColor, setSecondaryColor] = useState('#121110');
   const [responsive, setResponsive] = useState(true);
   const [additionalRequirements, setAdditionalRequirements] = useState('');
+  const [styleCustomized, setStyleCustomized] = useState(false);
 
-  // Screenshot mode state
-  const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
-  const [screenshotInstructions, setScreenshotInstructions] = useState('');
+  // Close mode dropdown on outside click or Escape key
+  useEffect(() => {
+    if (!modeMenuOpen) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(event.target as Node)
+      ) {
+        setModeMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setModeMenuOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [modeMenuOpen]);
+
+  const activeModeOption =
+    GENERATION_MODES.find((item) => item.id === mode) ?? GENERATION_MODES[0];
+  const ActiveModeIcon = activeModeOption.icon;
+
+  const hasScreenshot = Boolean(screenshotFile);
+  const hasDescription = description.trim().length >= 10;
+  const canSubmit = mode === 'screenshot' ? hasScreenshot : hasDescription;
 
   const extractErrorMessage = (error: unknown, fallback: string): string => {
     if (axios.isAxiosError(error)) {
@@ -75,8 +150,63 @@ export function GeneratePage() {
     return fallback;
   };
 
-  const handleDescriptionSubmit = async (e: FormEvent) => {
+  const buildCombinedScreenshotInstructions = (): string | undefined => {
+    const parts: string[] = [];
+
+    if (description.trim()) {
+      parts.push(description.trim());
+    }
+
+    if (styleCustomized) {
+      parts.push(
+        `Design preferences: Category "${category}", Visual Style "${style}", Primary color ${primaryColor}, Secondary color ${secondaryColor}, Responsive layout: ${responsive ? 'Yes' : 'No'}.`
+      );
+    }
+
+    if (additionalRequirements.trim()) {
+      parts.push(`Additional requirements: ${additionalRequirements.trim()}`);
+    }
+
+    return parts.length > 0 ? parts.join('\n\n') : undefined;
+  };
+
+  const handleSelectMode = (nextMode: GenerationMode) => {
+    setMode(nextMode);
+    setModeMenuOpen(false);
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+
+    if (mode === 'screenshot') {
+      if (!screenshotFile) {
+        toast.error('Please upload a website screenshot first.');
+        return;
+      }
+
+      setGenerating(true);
+      try {
+        const project = await generationApi.generateFromScreenshot({
+          screenshot: screenshotFile,
+          project_name: projectName.trim() || undefined,
+          additional_instructions: buildCombinedScreenshotInstructions(),
+        });
+
+        toast.success(`Generated "${project.name}" from screenshot!`);
+        navigate(`/editor/${project.id}`);
+      } catch (error) {
+        toast.error(
+          extractErrorMessage(
+            error,
+            'Screenshot-to-website generation failed. Please try again.'
+          )
+        );
+      } finally {
+        setGenerating(false);
+      }
+      return;
+    }
+
     if (description.trim().length < 10) {
       toast.error('Please enter a description of at least 10 characters.');
       return;
@@ -106,377 +236,684 @@ export function GeneratePage() {
     }
   };
 
-  const handleScreenshotSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!screenshotFile) {
-      toast.error('Please upload a website screenshot first.');
-      return;
-    }
-
-    setGenerating(true);
-    try {
-      const project = await generationApi.generateFromScreenshot({
-        screenshot: screenshotFile,
-        project_name: projectName.trim() || undefined,
-        additional_instructions: screenshotInstructions.trim() || undefined,
-      });
-
-      toast.success(`Generated "${project.name}" from screenshot!`);
-      navigate(`/editor/${project.id}`);
-    } catch (error) {
-      toast.error(
-        extractErrorMessage(
-          error,
-          'Screenshot-to-website generation failed. Please try again.'
-        )
-      );
-    } finally {
-      setGenerating(false);
-    }
-  };
+  const submitButtonLabel =
+    mode === 'screenshot'
+      ? description.trim()
+        ? 'Build from Screenshot & Notes'
+        : 'Convert Screenshot to Site'
+      : 'Generate Website';
 
   return (
     <div className="min-h-screen text-[var(--text-ivory)]">
       <Navbar />
 
-      <main className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
-        <div className="flex items-center gap-2 text-[var(--accent-clay)]">
-          <Layers className="h-4 w-4" strokeWidth={1.8} />
-          <span className="font-mono-code text-[11px] font-medium uppercase tracking-[0.16em]">
-            Site Generator
-          </span>
-        </div>
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 sm:py-10">
+        {/* Workspace Header: Matched to DashboardPage Sizing */}
+        <motion.section
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+          className="relative overflow-hidden rounded-3xl border border-white/[0.1] bg-white/[0.035] px-6 py-5 shadow-[0_16px_48px_rgba(0,0,0,0.32),inset_0_1px_0_rgba(242,238,231,0.08)] backdrop-blur-2xl sm:px-8 sm:py-6"
+        >
+          <div className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-[var(--accent-clay)]/10 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-[var(--accent-sage)]/10 blur-3xl" />
 
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[var(--text-ivory)]">
-          Create a new website
-        </h1>
-        <p className="mt-1.5 text-sm text-[var(--text-stone)]">
-          Generate clean, editable HTML5, CSS3, and Vanilla JavaScript from a
-          natural-language prompt or a UI screenshot.
-        </p>
+          <div className="relative flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+            <div className="flex items-start gap-4">
+              <span className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/[0.1] bg-white/[0.05] text-[var(--accent-clay)] backdrop-blur-md">
+                <Layers className="h-5 w-5" strokeWidth={1.8} />
+              </span>
+              <div>
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.04] px-3 py-0.5 backdrop-blur-md">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-sage)]" />
+                  <span className="font-mono-code text-[10px] uppercase tracking-[0.16em] text-[var(--text-stone)]">
+                    Site Generator · Studio Workspace
+                  </span>
+                </div>
+                <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text-ivory)] sm:text-3xl">
+                  AI Website Studio
+                </h1>
+                <p className="mt-1 text-sm text-[var(--text-stone)]">
+                  Turn any UI screenshot into clean HTML5, CSS3 &amp; Vanilla
+                  JS, or describe your site from scratch.
+                </p>
+              </div>
+            </div>
 
-        {/* Frosted Mode Switcher */}
-        <div className="mt-6 inline-flex rounded-xl border border-white/10 bg-white/[0.03] p-1 backdrop-blur-md">
-          <button
-            type="button"
-            disabled={generating}
-            onClick={() => setMode('description')}
-            className="relative inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors"
-          >
-            {mode === 'description' && (
-              <motion.span
-                layoutId="generate-mode-pill"
-                transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                className="absolute inset-0 rounded-lg bg-[var(--accent-clay)] shadow-sm"
-              />
-            )}
-            <Type
-              className={`relative z-10 h-4 w-4 ${
-                mode === 'description'
-                  ? 'text-white'
-                  : 'text-[var(--text-stone)]'
-              }`}
-            />
-            <span
-              className={`relative z-10 ${
-                mode === 'description'
-                  ? 'text-white'
-                  : 'text-[var(--text-stone)] hover:text-[var(--text-ivory)]'
-              }`}
-            >
-              From Description
+            <div className="inline-flex w-fit flex-wrap items-center gap-2 rounded-2xl border border-white/[0.1] bg-black/25 p-1.5 backdrop-blur-xl">
+              <Link
+                to="/dashboard"
+                className="inline-flex items-center gap-2 rounded-xl border border-transparent px-4 py-2 text-sm font-medium text-[var(--text-stone)] transition hover:border-white/[0.1] hover:bg-white/[0.06] hover:text-[var(--text-ivory)]"
+              >
+                <LayoutDashboard className="h-4 w-4" strokeWidth={1.8} />
+                <span>Dashboard</span>
+              </Link>
+
+              <span
+                aria-current="page"
+                className="btn-clay inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm"
+              >
+                <Wand2 className="h-4 w-4" strokeWidth={1.9} />
+                <span>Generate AI Site</span>
+              </span>
+            </div>
+          </div>
+        </motion.section>
+
+        {/* TOP OPTION SECTION: Frosted Dropdown Menu (1. From Screenshot, 2. From Description) */}
+        <motion.section
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.32, delay: 0.03, ease: [0.22, 1, 0.36, 1] }}
+          className="relative z-20 flex flex-col justify-between gap-4 rounded-2xl border border-white/[0.1] bg-white/[0.035] px-5 py-4 shadow-[0_12px_36px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(242,238,231,0.07)] backdrop-blur-2xl sm:flex-row sm:items-center sm:px-6"
+        >
+          <div>
+            <span className="font-mono-code text-[10px] uppercase tracking-[0.16em] text-[var(--text-stone)]">
+              Generation Option
             </span>
-          </button>
+            <p className="mt-0.5 text-sm text-[var(--text-ivory)]/90">
+              Choose how you want to create your website.
+            </p>
+          </div>
 
-          <button
-            type="button"
-            disabled={generating}
-            onClick={() => setMode('screenshot')}
-            className="relative inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors"
-          >
-            {mode === 'screenshot' && (
-              <motion.span
-                layoutId="generate-mode-pill"
-                transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                className="absolute inset-0 rounded-lg bg-[var(--accent-clay)] shadow-sm"
-              />
-            )}
-            <Image
-              className={`relative z-10 h-4 w-4 ${
-                mode === 'screenshot'
-                  ? 'text-white'
-                  : 'text-[var(--text-stone)]'
-              }`}
-            />
-            <span
-              className={`relative z-10 ${
-                mode === 'screenshot'
-                  ? 'text-white'
-                  : 'text-[var(--text-stone)] hover:text-[var(--text-ivory)]'
+          <div ref={dropdownRef} className="relative w-full sm:w-80">
+            <button
+              ref={triggerRef}
+              type="button"
+              disabled={generating}
+              aria-haspopup="listbox"
+              aria-expanded={modeMenuOpen}
+              onClick={() => setModeMenuOpen((open) => !open)}
+              className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition backdrop-blur-xl disabled:cursor-not-allowed disabled:opacity-60 ${
+                modeMenuOpen
+                  ? 'border-[var(--accent-clay)]/70 bg-black/50 shadow-[0_0_0_3px_rgba(201,107,67,0.16)]'
+                  : 'border-white/[0.12] bg-black/35 hover:border-white/25 hover:bg-black/45'
               }`}
             >
-              From Screenshot
-            </span>
-          </button>
-        </div>
-
-        <AnimatePresence mode="wait">
-          {mode === 'description' ? (
-            <motion.div
-              key="description-mode"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <div className="mt-6 flex flex-wrap items-center gap-2">
-                <span className="font-mono-code mr-1 text-[11px] uppercase tracking-wider text-[var(--text-stone)]/75">
-                  Presets:
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--accent-clay)]/30 bg-[var(--accent-clay)]/15 text-[var(--accent-clay)]">
+                  <ActiveModeIcon className="h-4 w-4" strokeWidth={1.8} />
                 </span>
-                {EXAMPLE_PROMPTS.map((sample) => (
-                  <button
-                    key={sample.label}
-                    type="button"
-                    disabled={generating}
-                    onClick={() => setDescription(sample.prompt)}
-                    className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-[var(--text-stone)] backdrop-blur-sm transition hover:border-[var(--accent-clay)]/50 hover:bg-white/[0.07] hover:text-[var(--text-ivory)]"
-                  >
-                    {sample.label}
-                  </button>
-                ))}
-              </div>
-
-              <form
-                onSubmit={handleDescriptionSubmit}
-                className="glass-panel mt-5 space-y-6 rounded-2xl p-6 sm:p-7"
-              >
-                <div>
-                  <label className="block text-xs font-medium tracking-wide text-[var(--text-stone)]">
-                    Project name{' '}
-                    <span className="font-normal opacity-65">(optional)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={projectName}
-                    onChange={(e) => setProjectName(e.target.value)}
-                    placeholder="Leave blank to let AI name it"
-                    className="glass-input mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium tracking-wide text-[var(--text-stone)]">
-                    Website description *
-                  </label>
-                  <textarea
-                    required
-                    rows={5}
-                    minLength={10}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Describe the sections, content, layout, and interactive features you want..."
-                    className="glass-input mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm leading-relaxed"
-                  />
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-xs font-medium tracking-wide text-[var(--text-stone)]">
-                      Category
-                    </label>
-                    <select
-                      value={category}
-                      onChange={(e) => setCategory(e.target.value)}
-                      className="glass-input mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm"
-                    >
-                      {CATEGORIES.map((item) => (
-                        <option
-                          key={item}
-                          value={item}
-                          className="bg-[#181614] text-[#f2eee7]"
-                        >
-                          {item}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium tracking-wide text-[var(--text-stone)]">
-                      Visual style
-                    </label>
-                    <select
-                      value={style}
-                      onChange={(e) => setStyle(e.target.value)}
-                      className="glass-input mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm"
-                    >
-                      {STYLES.map((item) => (
-                        <option
-                          key={item}
-                          value={item}
-                          className="bg-[#181614] text-[#f2eee7]"
-                        >
-                          {item}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <div>
-                    <label className="block text-xs font-medium tracking-wide text-[var(--text-stone)]">
-                      Primary color
-                    </label>
-                    <div className="glass-input mt-1.5 flex items-center gap-2.5 rounded-xl px-3 py-2">
-                      <input
-                        type="color"
-                        value={primaryColor}
-                        onChange={(e) => setPrimaryColor(e.target.value)}
-                        className="h-6 w-6 cursor-pointer rounded border-0 bg-transparent"
-                      />
-                      <span className="font-mono-code text-xs text-[var(--text-ivory)]/90">
-                        {primaryColor}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium tracking-wide text-[var(--text-stone)]">
-                      Secondary color
-                    </label>
-                    <div className="glass-input mt-1.5 flex items-center gap-2.5 rounded-xl px-3 py-2">
-                      <input
-                        type="color"
-                        value={secondaryColor}
-                        onChange={(e) => setSecondaryColor(e.target.value)}
-                        className="h-6 w-6 cursor-pointer rounded border-0 bg-transparent"
-                      />
-                      <span className="font-mono-code text-xs text-[var(--text-ivory)]/90">
-                        {secondaryColor}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-end pb-2.5">
-                    <label className="flex cursor-pointer items-center gap-2.5 text-sm text-[var(--text-ivory)]/90">
-                      <input
-                        type="checkbox"
-                        checked={responsive}
-                        onChange={(e) => setResponsive(e.target.checked)}
-                        className="h-4 w-4 rounded border-white/20 bg-transparent accent-[var(--accent-clay)]"
-                      />
-                      <span>Responsive layout</span>
-                    </label>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium tracking-wide text-[var(--text-stone)]">
-                    Additional requirements{' '}
-                    <span className="font-normal opacity-65">(optional)</span>
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={additionalRequirements}
-                    onChange={(e) => setAdditionalRequirements(e.target.value)}
-                    placeholder="e.g. Include a sticky header, FAQ accordion, and dark/light theme toggle"
-                    className="glass-input mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={generating}
-                  className="btn-clay flex w-full items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold shadow-sm"
-                >
-                  {generating ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>
-                        Generating HTML5, CSS3 &amp; Vanilla JS with Gemini...
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Wand2 className="h-4 w-4" />
-                      <span>Generate Website</span>
-                    </>
-                  )}
-                </button>
-              </form>
-            </motion.div>
-          ) : (
-            <motion.form
-              key="screenshot-mode"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-              onSubmit={handleScreenshotSubmit}
-              className="glass-panel mt-6 space-y-6 rounded-2xl p-6 sm:p-7"
-            >
-              <div>
-                <label className="block text-xs font-medium tracking-wide text-[var(--text-stone)]">
-                  Project name{' '}
-                  <span className="font-normal opacity-65">(optional)</span>
-                </label>
-                <input
-                  type="text"
-                  value={projectName}
-                  onChange={(e) => setProjectName(e.target.value)}
-                  placeholder="Leave blank to let AI name it"
-                  className="glass-input mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-medium tracking-wide text-[var(--text-stone)]">
-                  Website screenshot *
-                </label>
-                <ScreenshotUpload
-                  file={screenshotFile}
-                  onFileChange={setScreenshotFile}
-                  disabled={generating}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium tracking-wide text-[var(--text-stone)]">
-                  Customization instructions{' '}
-                  <span className="font-normal opacity-65">(optional)</span>
-                </label>
-                <textarea
-                  rows={3}
-                  value={screenshotInstructions}
-                  onChange={(e) => setScreenshotInstructions(e.target.value)}
-                  placeholder="e.g. Keep the exact layout, but use a darker color palette and make the navbar sticky"
-                  className="glass-input mt-1.5 w-full rounded-xl px-3.5 py-2.5 text-sm"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={generating || !screenshotFile}
-                className="btn-clay flex w-full items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold shadow-sm"
-              >
-                {generating ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>
-                      Analyzing screenshot and generating source code...
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-sm font-semibold text-[var(--text-ivory)]">
+                      {activeModeOption.label}
                     </span>
-                  </>
-                ) : (
-                  <>
-                    <Wand2 className="h-4 w-4" />
-                    <span>Convert Screenshot to Website</span>
-                  </>
-                )}
-              </button>
-            </motion.form>
-          )}
-        </AnimatePresence>
+                    {activeModeOption.badge && (
+                      <span className="font-mono-code hidden rounded-full border border-[var(--accent-clay)]/35 bg-[var(--accent-clay)]/15 px-2 py-0.5 text-[9px] font-medium uppercase tracking-wider text-[var(--accent-clay-hover)] sm:inline">
+                        {activeModeOption.badge}
+                      </span>
+                    )}
+                  </div>
+                  <p className="truncate text-[11px] text-[var(--text-stone)]">
+                    {activeModeOption.shortDesc}
+                  </p>
+                </div>
+              </div>
+
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-[var(--text-stone)] transition-transform duration-200 ${
+                  modeMenuOpen ? 'rotate-180 text-[var(--text-ivory)]' : ''
+                }`}
+              />
+            </button>
+
+            <AnimatePresence>
+              {modeMenuOpen && (
+                <motion.div
+                  role="listbox"
+                  aria-label="Generation mode options"
+                  initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  className="absolute right-0 mt-2 w-full overflow-hidden rounded-2xl border border-white/[0.12] bg-[#171513]/95 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(242,238,231,0.08)] backdrop-blur-2xl"
+                >
+                  {GENERATION_MODES.map((option, index) => {
+                    const OptionIcon = option.icon;
+                    const isSelected = mode === option.id;
+
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => handleSelectMode(option.id)}
+                        className={`flex w-full items-start justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition ${
+                          isSelected
+                            ? 'border border-[var(--accent-clay)]/35 bg-[var(--accent-clay)]/12'
+                            : 'border border-transparent hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <span
+                            className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+                              isSelected
+                                ? 'border-[var(--accent-clay)]/40 bg-[var(--accent-clay)]/20 text-[var(--accent-clay)]'
+                                : 'border-white/[0.09] bg-white/[0.04] text-[var(--text-stone)]'
+                            }`}
+                          >
+                            <OptionIcon className="h-4 w-4" strokeWidth={1.8} />
+                          </span>
+
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono-code text-[10px] text-[var(--text-stone)]/75">
+                                0{index + 1}
+                              </span>
+                              <span className="text-sm font-medium text-[var(--text-ivory)]">
+                                {option.label}
+                              </span>
+                              {option.badge && (
+                                <span className="font-mono-code rounded-full border border-[var(--accent-clay)]/35 bg-[var(--accent-clay)]/15 px-2 py-0.5 text-[9px] uppercase tracking-wider text-[var(--accent-clay-hover)]">
+                                  {option.badge}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-stone)]">
+                              {option.shortDesc}
+                            </p>
+                          </div>
+                        </div>
+
+                        {isSelected && (
+                          <Check
+                            className="mt-1 h-4 w-4 shrink-0 text-[var(--accent-sage)]"
+                            strokeWidth={2.2}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </motion.section>
+
+        {/* Main Frosted Glass Studio Canvas */}
+        <motion.form
+          onSubmit={handleSubmit}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.34, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+          className="relative overflow-hidden rounded-3xl border border-white/[0.1] bg-white/[0.03] shadow-[0_20px_60px_rgba(0,0,0,0.36),inset_0_1px_0_rgba(242,238,231,0.08)] backdrop-blur-2xl"
+        >
+          <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-[var(--accent-clay)]/10 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-24 -left-24 h-64 w-64 rounded-full bg-[var(--accent-sage)]/10 blur-3xl" />
+
+          <AnimatePresence mode="wait">
+            {mode === 'screenshot' ? (
+              <motion.div
+                key="screenshot-stage"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {/* OPTION 1: From Screenshot */}
+                <section className="relative p-6 sm:p-7">
+                  <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3.5">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[var(--accent-clay)]/30 bg-[var(--accent-clay)]/12 text-[var(--accent-clay)]">
+                        <Image className="h-5 w-5" strokeWidth={1.8} />
+                      </span>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <h2 className="text-base font-semibold tracking-tight text-[var(--text-ivory)] sm:text-lg">
+                            From Screenshot
+                          </h2>
+                          <span className="font-mono-code rounded-full border border-[var(--accent-clay)]/35 bg-[var(--accent-clay)]/15 px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-[var(--accent-clay-hover)]">
+                            Core Feature
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-sm text-[var(--text-stone)]">
+                          Drop a webpage screenshot, Figma export, or wireframe
+                          to recreate its layout and styling automatically.
+                        </p>
+                      </div>
+                    </div>
+
+                    {hasScreenshot ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-sage)]/35 bg-[var(--accent-sage)]/15 px-3 py-1 text-xs font-medium text-[var(--accent-sage)]">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>Screenshot Ready</span>
+                      </span>
+                    ) : (
+                      <span className="font-mono-code rounded-full border border-white/[0.1] bg-black/25 px-3 py-1 text-[11px] uppercase tracking-wider text-[var(--text-stone)]">
+                        PNG · JPG · WebP
+                      </span>
+                    )}
+                  </div>
+
+                  <ScreenshotUpload
+                    file={screenshotFile}
+                    onFileChange={setScreenshotFile}
+                    disabled={generating}
+                  />
+                </section>
+
+                {/* Optional Customization Dock for Screenshot */}
+                <section className="relative border-t border-white/[0.08] bg-black/20 p-6 sm:p-7">
+                  <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <input
+                      type="text"
+                      value={projectName}
+                      onChange={(e) => setProjectName(e.target.value)}
+                      disabled={generating}
+                      placeholder="Project name (optional)"
+                      className="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm sm:max-w-xs"
+                    />
+                    <span className="font-mono-code text-[11px] text-[var(--text-stone)]/80">
+                      Optional customization notes
+                    </span>
+                  </div>
+
+                  <div className="rounded-2xl border border-white/[0.1] bg-black/30 p-4 shadow-inner backdrop-blur-xl transition-colors focus-within:border-[var(--accent-clay)]/60">
+                    <textarea
+                      rows={3}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      disabled={generating}
+                      placeholder='Optional: Tell PixelForge what to tweak in your screenshot (e.g. "Switch to a darker warm palette, make navbar sticky, and replace hero text")...'
+                      className="w-full resize-none bg-transparent px-1 py-1 text-sm leading-relaxed text-[var(--text-ivory)] placeholder:text-[var(--text-stone)]/70 focus:outline-none"
+                    />
+
+                    {/* Collapsible Style Overrides */}
+                    <AnimatePresence initial={false}>
+                      {optionsOpen && (
+                        <motion.div
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: 'auto', opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          transition={{
+                            duration: 0.22,
+                            ease: [0.22, 1, 0.36, 1],
+                          }}
+                          className="overflow-hidden"
+                        >
+                          <div className="mt-3 space-y-4 border-t border-white/[0.08] pt-4">
+                            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                              <div>
+                                <label className="block text-xs font-medium text-[var(--text-stone)]">
+                                  Category
+                                </label>
+                                <select
+                                  value={category}
+                                  disabled={generating}
+                                  onChange={(e) => {
+                                    setCategory(e.target.value);
+                                    setStyleCustomized(true);
+                                  }}
+                                  className="glass-input mt-1.5 w-full rounded-xl px-3 py-2 text-sm"
+                                >
+                                  {CATEGORIES.map((item) => (
+                                    <option
+                                      key={item}
+                                      value={item}
+                                      className="bg-[#181614] text-[#f2eee7]"
+                                    >
+                                      {item}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="block text-xs font-medium text-[var(--text-stone)]">
+                                  Visual style
+                                </label>
+                                <select
+                                  value={style}
+                                  disabled={generating}
+                                  onChange={(e) => {
+                                    setStyle(e.target.value);
+                                    setStyleCustomized(true);
+                                  }}
+                                  className="glass-input mt-1.5 w-full rounded-xl px-3 py-2 text-sm"
+                                >
+                                  {STYLES.map((item) => (
+                                    <option
+                                      key={item}
+                                      value={item}
+                                      className="bg-[#181614] text-[#f2eee7]"
+                                    >
+                                      {item}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="block text-xs font-medium text-[var(--text-stone)]">
+                                  Primary &amp; Secondary
+                                </label>
+                                <div className="mt-1.5 flex items-center gap-2">
+                                  <label className="glass-input flex flex-1 cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5">
+                                    <input
+                                      type="color"
+                                      value={primaryColor}
+                                      disabled={generating}
+                                      onChange={(e) => {
+                                        setPrimaryColor(e.target.value);
+                                        setStyleCustomized(true);
+                                      }}
+                                      className="h-5 w-5 cursor-pointer rounded border-0 bg-transparent"
+                                    />
+                                    <span className="font-mono-code text-xs text-[var(--text-ivory)]/85">
+                                      {primaryColor}
+                                    </span>
+                                  </label>
+                                  <label className="glass-input flex flex-1 cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5">
+                                    <input
+                                      type="color"
+                                      value={secondaryColor}
+                                      disabled={generating}
+                                      onChange={(e) => {
+                                        setSecondaryColor(e.target.value);
+                                        setStyleCustomized(true);
+                                      }}
+                                      className="h-5 w-5 cursor-pointer rounded border-0 bg-transparent"
+                                    />
+                                    <span className="font-mono-code text-xs text-[var(--text-ivory)]/85">
+                                      {secondaryColor}
+                                    </span>
+                                  </label>
+                                </div>
+                              </div>
+
+                              <div className="flex items-end pb-2.5">
+                                <label className="flex cursor-pointer items-center gap-2.5 text-sm text-[var(--text-ivory)]/90">
+                                  <input
+                                    type="checkbox"
+                                    checked={responsive}
+                                    disabled={generating}
+                                    onChange={(e) => {
+                                      setResponsive(e.target.checked);
+                                      setStyleCustomized(true);
+                                    }}
+                                    className="h-4 w-4 rounded border-white/20 bg-transparent accent-[var(--accent-clay)]"
+                                  />
+                                  <span>Responsive layout</span>
+                                </label>
+                              </div>
+                            </div>
+
+                            <input
+                              type="text"
+                              value={additionalRequirements}
+                              onChange={(e) =>
+                                setAdditionalRequirements(e.target.value)
+                              }
+                              disabled={generating}
+                              placeholder="Additional requirements (optional — e.g. sticky navbar, FAQ accordion, dark/light toggle)"
+                              className="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+                            />
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+
+                    {/* Footer Toolbar */}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-3.5">
+                      <button
+                        type="button"
+                        onClick={() => setOptionsOpen((prev) => !prev)}
+                        className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition ${
+                          optionsOpen || styleCustomized
+                            ? 'border-[var(--accent-clay)]/45 bg-[var(--accent-clay)]/12 text-[var(--text-ivory)]'
+                            : 'border-white/[0.1] bg-white/[0.04] text-[var(--text-stone)] hover:border-white/20 hover:bg-white/[0.08] hover:text-[var(--text-ivory)]'
+                        }`}
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--accent-clay)]" />
+                        <span>Style Overrides</span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                            optionsOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={generating || !canSubmit}
+                        className="btn-clay inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-md sm:w-auto"
+                      >
+                        {generating ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <span>Converting screenshot...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Wand2 className="h-4 w-4" />
+                            <span>{submitButtonLabel}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="description-stage"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {/* OPTION 2: From Description */}
+                <section className="relative p-6 sm:p-7">
+                  <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3.5">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[var(--accent-clay)]/30 bg-[var(--accent-clay)]/12 text-[var(--accent-clay)]">
+                        <Type className="h-5 w-5" strokeWidth={1.8} />
+                      </span>
+                      <div>
+                        <h2 className="text-base font-semibold tracking-tight text-[var(--text-ivory)] sm:text-lg">
+                          From Description
+                        </h2>
+                        <p className="mt-0.5 text-sm text-[var(--text-stone)]">
+                          Describe the layout, sections, and interactions you
+                          want Gemini to build.
+                        </p>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`font-mono-code rounded-full border px-3 py-1 text-[11px] uppercase tracking-wider ${
+                        hasDescription
+                          ? 'border-[var(--accent-sage)]/35 bg-[var(--accent-sage)]/15 text-[var(--accent-sage)]'
+                          : 'border-white/[0.1] bg-black/25 text-[var(--text-stone)]'
+                      }`}
+                    >
+                      {hasDescription ? 'Prompt Ready' : 'Min 10 chars'}
+                    </span>
+                  </div>
+
+                  {/* Project Name + Presets Row */}
+                  <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <input
+                      type="text"
+                      value={projectName}
+                      onChange={(e) => setProjectName(e.target.value)}
+                      disabled={generating}
+                      placeholder="Project name (optional)"
+                      className="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm sm:max-w-xs"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono-code mr-0.5 text-[11px] uppercase tracking-wider text-[var(--text-stone)]/75">
+                        Presets:
+                      </span>
+                      {EXAMPLE_PROMPTS.map((sample) => (
+                        <button
+                          key={sample.label}
+                          type="button"
+                          disabled={generating}
+                          onClick={() => setDescription(sample.prompt)}
+                          className="rounded-full border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-xs text-[var(--text-stone)] backdrop-blur-md transition hover:border-[var(--accent-clay)]/50 hover:bg-white/[0.08] hover:text-[var(--text-ivory)]"
+                        >
+                          {sample.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Prompt Composer */}
+                  <div className="rounded-2xl border border-white/[0.1] bg-black/30 p-4 shadow-inner backdrop-blur-xl transition-colors focus-within:border-[var(--accent-clay)]/60">
+                    <textarea
+                      rows={5}
+                      required
+                      minLength={10}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      disabled={generating}
+                      placeholder="Describe the website you want to generate (sections, content, layout, and interactive features)..."
+                      className="w-full resize-none bg-transparent px-1 py-1 text-sm leading-relaxed text-[var(--text-ivory)] placeholder:text-[var(--text-stone)]/70 focus:outline-none"
+                    />
+
+                    {/* Design & Layout Settings */}
+                    <div className="mt-4 space-y-4 border-t border-white/[0.08] pt-4">
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <div>
+                          <label className="block text-xs font-medium text-[var(--text-stone)]">
+                            Category
+                          </label>
+                          <select
+                            value={category}
+                            disabled={generating}
+                            onChange={(e) => setCategory(e.target.value)}
+                            className="glass-input mt-1.5 w-full rounded-xl px-3 py-2 text-sm"
+                          >
+                            {CATEGORIES.map((item) => (
+                              <option
+                                key={item}
+                                value={item}
+                                className="bg-[#181614] text-[#f2eee7]"
+                              >
+                                {item}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-[var(--text-stone)]">
+                            Visual style
+                          </label>
+                          <select
+                            value={style}
+                            disabled={generating}
+                            onChange={(e) => setStyle(e.target.value)}
+                            className="glass-input mt-1.5 w-full rounded-xl px-3 py-2 text-sm"
+                          >
+                            {STYLES.map((item) => (
+                              <option
+                                key={item}
+                                value={item}
+                                className="bg-[#181614] text-[#f2eee7]"
+                              >
+                                {item}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-[var(--text-stone)]">
+                            Primary &amp; Secondary
+                          </label>
+                          <div className="mt-1.5 flex items-center gap-2">
+                            <label className="glass-input flex flex-1 cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5">
+                              <input
+                                type="color"
+                                value={primaryColor}
+                                disabled={generating}
+                                onChange={(e) =>
+                                  setPrimaryColor(e.target.value)
+                                }
+                                className="h-5 w-5 cursor-pointer rounded border-0 bg-transparent"
+                              />
+                              <span className="font-mono-code text-xs text-[var(--text-ivory)]/85">
+                                {primaryColor}
+                              </span>
+                            </label>
+                            <label className="glass-input flex flex-1 cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5">
+                              <input
+                                type="color"
+                                value={secondaryColor}
+                                disabled={generating}
+                                onChange={(e) =>
+                                  setSecondaryColor(e.target.value)
+                                }
+                                className="h-5 w-5 cursor-pointer rounded border-0 bg-transparent"
+                              />
+                              <span className="font-mono-code text-xs text-[var(--text-ivory)]/85">
+                                {secondaryColor}
+                              </span>
+                            </label>
+                          </div>
+                        </div>
+
+                        <div className="flex items-end pb-2.5">
+                          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-[var(--text-ivory)]/90">
+                            <input
+                              type="checkbox"
+                              checked={responsive}
+                              disabled={generating}
+                              onChange={(e) => setResponsive(e.target.checked)}
+                              className="h-4 w-4 rounded border-white/20 bg-transparent accent-[var(--accent-clay)]"
+                            />
+                            <span>Responsive layout</span>
+                          </label>
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={additionalRequirements}
+                        onChange={(e) =>
+                          setAdditionalRequirements(e.target.value)
+                        }
+                        disabled={generating}
+                        placeholder="Additional requirements (optional — e.g. sticky navbar, FAQ accordion, dark/light toggle)"
+                        className="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+
+                    {/* Footer Submit */}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-3.5">
+                      <span className="font-mono-code text-[11px] text-[var(--text-stone)]">
+                        Generates clean HTML5, CSS3 &amp; Vanilla JS
+                      </span>
+
+                      <button
+                        type="submit"
+                        disabled={generating || !canSubmit}
+                        className="btn-clay inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold shadow-md sm:w-auto"
+                      >
+                        {generating ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            <span>Generating website...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Wand2 className="h-4 w-4" />
+                            <span>{submitButtonLabel}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.form>
       </main>
     </div>
   );
